@@ -1,4 +1,5 @@
 import type { WsdlData, OperationContext } from "../lib/types";
+import { getRequestMethod } from "../lib/wsdl";
 import TreeItem from "./TreeItem";
 
 function GlobeIcon() {
@@ -18,14 +19,6 @@ function PlugIcon() {
       <path d="M9 8V2" />
       <path d="M15 8V2" />
       <path d="M18 8v5a6 6 0 0 1-12 0V8" />
-    </svg>
-  );
-}
-
-function PlayIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <polygon points="6 3 20 12 6 21 6 3" />
     </svg>
   );
 }
@@ -76,15 +69,30 @@ export default function WsdlTree({ wsdl, operations, onDownloadWsdl, onOpenOpera
                     icon={<PlugIcon />}
                     title={port.description}
                   >
-                    {portOps.map((ctx) => (
-                      <TreeItem
-                        key={ctx.operation.name.full}
-                        label={ctx.operation.name.local}
-                      icon={<PlayIcon />}
-                        title={ctx.operation.description}
-                        onClick={() => onOpenOperation(ctx)}
-                      />
-                    ))}
+                    {portOps.map((ctx) => {
+                      const method = getRequestMethod(ctx);
+                      return (
+                        <TreeItem
+                          key={ctx.operation.name.full}
+                          label={
+                            <span className="inline-flex items-baseline gap-1.5">
+                              <span
+                                className={`flex-shrink-0 rounded px-1 font-mono text-xs ${
+                                  method === "POST"
+                                    ? "bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-400"
+                                    : "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-400"
+                                }`}
+                              >
+                                {method}
+                              </span>{" "}
+                              <span>{ctx.operation.name.local}</span>
+                            </span>
+                          }
+                          title={ctx.operation.description}
+                          onClick={() => onOpenOperation(ctx)}
+                        />
+                      );
+                    })}
                   </TreeItem>
                 );
               })}

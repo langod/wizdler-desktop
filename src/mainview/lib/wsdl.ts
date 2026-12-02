@@ -136,10 +136,18 @@ function generateSoapMessage(ctx: OperationContext, soapVersion: "soap" | "soap1
   return doc;
 }
 
+export function getRequestMethod(ctx: OperationContext): string {
+  const { operation, binding } = ctx;
+  if (operation?.input && !operation.soap12 && !operation.soap && operation.http) {
+    return binding.http?.verb ?? "GET";
+  }
+  return "POST";
+}
+
 export function generateRequest(ctx: OperationContext): GeneratedRequest {
   const loadedWsdlRequestUrl = getRequestUrlFromLoadedWsdlUrl(ctx.wsdl.url);
   const request: GeneratedRequest = {
-    method: "POST",
+    method: getRequestMethod(ctx),
     url: "",
     headers: {},
     body: "",
@@ -169,8 +177,6 @@ export function generateRequest(ctx: OperationContext): GeneratedRequest {
         request.body = (e as Error).message;
       }
     } else if (ctx.operation.http) {
-      const httpBinding = ctx.binding.http;
-      request.method = httpBinding?.verb ?? "GET";
       const portAddress = loadedWsdlRequestUrl || ctx.port.http?.address || "";
       const opLocation = ctx.operation.http.location ?? "";
       request.url = portAddress + opLocation;
