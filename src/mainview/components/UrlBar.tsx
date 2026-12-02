@@ -1,4 +1,4 @@
-import { forwardRef, type FormEvent, useState, type Ref, type ChangeEvent } from "react";
+import { forwardRef, useEffect, useId, useState, type FormEvent, type KeyboardEvent, type Ref } from "react";
 import { useTheme } from "../lib/ThemeProvider";
 
 interface UrlBarProps {
@@ -10,10 +10,32 @@ interface UrlBarProps {
 
 function UrlBarInner({ onLoad, loading, initialUrl, history }: UrlBarProps, ref: Ref<HTMLInputElement>) {
   const [url, setUrl] = useState(initialUrl ?? "");
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
+  const historyId = useId();
   const { theme, toggleTheme } = useTheme();
+  const query = url.trim().toLowerCase();
+  const suggestions = history?.filter((entry) => entry.toLowerCase().includes(query)) ?? [];
+  const showHistory = historyOpen && suggestions.length > 0;
+  const activeUrl = showHistory ? suggestions[activeIndex] : undefined;
+  const activeOptionId = activeUrl === undefined ? undefined : `${historyId}-${activeIndex}`;
+
+  useEffect(() => {
+    if (activeOptionId) {
+      document.getElementById(activeOptionId)?.scrollIntoView({ block: "nearest" });
+    }
+  }, [activeOptionId]);
+
+  const closeHistory = () => {
+    setHistoryOpen(false);
+    setActiveIndex(-1);
+  };
 
   const doLoad = (val: string) => {
-    if (val.trim()) onLoad(val.trim());
+    if (val.trim()) {
+      closeHistory();
+      onLoad(val.trim());
+    }
   };
 
   const handleSubmit = (e: FormEvent) => {
@@ -21,29 +43,86 @@ function UrlBarInner({ onLoad, loading, initialUrl, history }: UrlBarProps, ref:
     doLoad(url);
   };
 
+  const selectUrl = (value: string) => {
+    setUrl(value);
+    doLoad(value);
+  };
+
+  const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.nativeEvent.isComposing || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+
+    if (e.key === "Escape" && showHistory) {
+      e.preventDefault();
+      e.stopPropagation();
+      closeHistory();
+    } else if (e.key === "Enter" && activeUrl !== undefined) {
+      e.preventDefault();
+      selectUrl(activeUrl);
+    } else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && suggestions.length > 0) {
+      e.preventDefault();
+      setHistoryOpen(true);
+      setActiveIndex((index) => {
+        const lastIndex = suggestions.length - 1;
+        if (e.key === "ArrowDown") return Math.min(index + 1, lastIndex);
+        return index < 0 ? lastIndex : Math.max(index - 1, 0);
+      });
+    }
+  };
+
   return (
     <form
       onSubmit={handleSubmit}
       className="flex items-center gap-2 border-b border-gray-200 bg-gray-100 px-2 py-1 transition-colors dark:border-gray-700 dark:bg-gray-800"
     >
-      <input
-        ref={ref}
-        type="text"
-        value={url}
-        onChange={(e: ChangeEvent<HTMLInputElement>) => {
-          const val = e.target.value;
-          setUrl(val);
-          if (history?.includes(val)) doLoad(val);
-        }}
-        placeholder="Enter WSDL URL..."
-        list="wsdl-history"
-        className="flex-1 rounded border border-gray-300 bg-white px-2 py-1 text-sm text-gray-900 transition-colors placeholder:text-gray-400 focus:border-blue-400 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100 dark:placeholder:text-gray-500 dark:focus:border-blue-500"
-      />
-      <datalist id="wsdl-history">
-        {history?.map((u) => (
-          <option key={u} value={u} />
-        ))}
-      </datalist>
+      <div className="relative min-w-0 flex-1">
+        <input
+          ref={ref}
+          type="text"
+          role="combobox"
+          aria-label="WSDL URL"
+          aria-autocomplete="list"
+          aria-expanded={showHistory}
+          aria-controls={showHistory ? historyId : undefined}
+          aria-activedescendant={activeOptionId}
+          autoComplete="off"
+          value={url}
+          onFocus={() => setHistoryOpen(true)}
+          onClick={() => setHistoryOpen(true)}
+          onBlur={closeHistory}
+          onKeyDown={handleKeyDown}
+          onChange={(e) => {
+            const value = e.target.value;
+            setUrl(value);
+            setActiveIndex(-1);
+            setHistoryOpen(true);
+            if (history?.includes(value)) doLoad(value);
+          }}
+          placeholder="Enter WSDL URL..."
+          className="w-full rounded border border-gray-300 bg-white px-2 py-1 text-sm text-gray-900 transition-colors placeholder:text-gray-400 focus:border-blue-400 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100 dark:placeholder:text-gray-500 dark:focus:border-blue-500"
+        />
+        {showHistory ? (
+          <ul
+            id={historyId}
+            role="listbox"
+            aria-label="WSDL URL history"
+            className="absolute inset-x-0 top-full z-10 mt-1 max-h-[min(24rem,65vh)] overflow-y-auto overscroll-contain rounded-md border border-gray-300 bg-white py-1 text-sm text-gray-900 shadow-lg dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
+          >
+            {suggestions.map((entry, index) => (
+              <li
+                key={entry}
+                id={`${historyId}-${index}`}
+                role="option"
+                aria-selected={index === activeIndex}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => selectUrl(entry)}
+                className="cursor-pointer break-all px-2 py-1 hover:bg-blue-50 aria-selected:bg-blue-100 dark:hover:bg-gray-700 dark:aria-selected:bg-blue-900"
+              >
+                {entry}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
       <button
         type="submit"
         disabled={loading || !url.trim()}
