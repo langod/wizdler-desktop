@@ -22,7 +22,7 @@ interface SoapEditorProps {
   onSave?: (data: Omit<SavedRequest, "id" | "createdAt">) => void;
 }
 
-const METHODS = ["POST", "GET", "PUT", "PATCH", "DELETE", "OPTIONS"];
+const METHODS = ["DELETE", "GET", "OPTIONS", "PATCH", "POST", "PUT"];
 
 interface HeaderEntry {
   id: number;
