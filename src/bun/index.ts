@@ -1,11 +1,11 @@
-import { ApplicationMenu, BrowserWindow, Updater } from "electrobun/bun";
-import { defineElectrobunRPC } from "electrobun/bun";
+import { ApplicationMenu, BrowserView, BrowserWindow, Updater } from "electrobun/main";
+import type { WizdlerRPC } from "../shared/rpc";
+import { checkForAppUpdate } from "./updates";
 
 const DEV_SERVER_PORT = 5173;
 const DEV_SERVER_URL = `http://localhost:${DEV_SERVER_PORT}`;
 
-async function getMainViewUrl(): Promise<string> {
-	const channel = await Updater.localInfo.channel();
+async function getMainViewUrl(channel: string): Promise<string> {
 	if (channel === "dev") {
 		try {
 			await fetch(DEV_SERVER_URL, { method: "HEAD" });
@@ -18,7 +18,9 @@ async function getMainViewUrl(): Promise<string> {
 	return "views://mainview/index.html";
 }
 
-const url = await getMainViewUrl();
+const local = await Updater.getLocalInfo();
+const url = await getMainViewUrl(local.channel);
+const updatesEnabled = local.channel === "stable" && Boolean(local.baseUrl);
 
 const PRIMARY_MODIFIER = "CommandOrControl";
 const isMac = process.platform === "darwin";
@@ -78,29 +80,20 @@ ApplicationMenu.setApplicationMenu([
       { role: "zoom" },
     ],
   },
+  ...(updatesEnabled ? [{
+    label: "Help",
+    submenu: [{ label: "Check for Updates…", action: "check-for-updates" }],
+  }] : []),
 ]);
 
-type FetchParams = {
-	url: string;
-	method?: string;
-	body?: string;
-	headers?: Record<string, string>;
-};
+if (updatesEnabled) {
+	ApplicationMenu.on("application-menu-clicked", (event) => {
+		const { data } = event as { data: { action: string } };
+		if (data.action === "check-for-updates") void checkForAppUpdate(true);
+	});
+}
 
-type WizdlerRPCSchema = {
-	bun: {
-		requests: {
-			fetchUrl: { params: FetchParams; response: { text: string; ok: boolean } };
-		};
-		messages: {};
-	};
-	webview: {
-		requests: {};
-		messages: {};
-	};
-};
-
-const rpc = defineElectrobunRPC<WizdlerRPCSchema, "bun">("bun", {
+const rpc = BrowserView.defineRPC<WizdlerRPC>({
 	handlers: {
 		requests: {
 			fetchUrl: async (params) => {
@@ -133,5 +126,7 @@ const win = new BrowserWindow({
 });
 
 win.maximize();
+
+if (updatesEnabled) void checkForAppUpdate();
 
 console.log("Wizdler Desktop started!");

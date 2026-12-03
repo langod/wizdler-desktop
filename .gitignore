@@ -1,5 +1,6 @@
 .agents/
 .idea/
+.hutch/
 node_modules/
 build/
 dist/

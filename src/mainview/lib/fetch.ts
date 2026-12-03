@@ -1,17 +1,20 @@
-import { rpcRequest } from "./rpc";
+import type { FetchResult } from "../../shared/rpc";
+import { desktopFetch } from "./rpc";
 
-interface RPCResult {
-  text: string;
-  ok: boolean;
+type FetchOptions = { method?: string; body?: string; headers?: HeadersInit };
+
+function requestParams(url: string, options?: FetchOptions) {
+  return {
+    url,
+    method: options?.method,
+    body: options?.body,
+    headers: options?.headers ? Array.from(new Headers(options.headers)) : undefined,
+  };
 }
 
-function bridgeAvailable(): boolean {
-  return !!(window as any).__electrobunBunBridge;
-}
-
-export async function fetchUrl(url: string, options?: RequestInit): Promise<string> {
-  if (bridgeAvailable()) {
-    const result = (await rpcRequest("fetchUrl", { url, method: options?.method, body: options?.body, headers: options?.headers })) as RPCResult;
+export async function fetchUrl(url: string, options?: FetchOptions): Promise<string> {
+  if (desktopFetch) {
+    const result = await desktopFetch(requestParams(url, options));
     if (!result.ok) throw new Error(result.text);
     return result.text;
   }
@@ -20,9 +23,9 @@ export async function fetchUrl(url: string, options?: RequestInit): Promise<stri
   return res.text();
 }
 
-export async function fetchUrlWithResponse(url: string, options?: RequestInit): Promise<RPCResult> {
-  if (bridgeAvailable()) {
-    return (await rpcRequest("fetchUrl", { url, method: options?.method, body: options?.body, headers: options?.headers })) as RPCResult;
+export async function fetchUrlWithResponse(url: string, options?: FetchOptions): Promise<FetchResult> {
+  if (desktopFetch) {
+    return desktopFetch(requestParams(url, options));
   }
   try {
     const res = await fetch(url, options);

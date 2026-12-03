@@ -3,16 +3,17 @@
 	"version": "1.0.0",
 	"description": "",
 	"scripts": {
-		"start": "vite build && electrobun dev",
-		"dev": "electrobun dev --watch",
+		"start": "electrobun prepare && vite build && electrobun dev",
+		"dev": "electrobun prepare && vite build && electrobun dev --watch",
 		"dev:hmr": "concurrently \"bun run hmr\" \"bun run start\"",
-		"hmr": "vite --port 5173",
-		"build:stable": "vite build && electrobun build"
+		"hmr": "electrobun prepare && vite --port 5173",
+		"build:stable": "electrobun prepare --env=stable && vite build && electrobun build --env=stable",
+		"typecheck": "electrobun prepare && tsc --noEmit"
 	},
 	"dependencies": {
 		"codejar": "^4.3.0",
 		"codejar-linenumbers": "^1.0.1",
-		"electrobun": "1.18.1",
+		"electrobun": "2.0.8",
 		"jszip": "^3.10.2",
 		"prismjs": "^1.30.0",
 		"react": "^18.3.1",

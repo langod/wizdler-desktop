@@ -1,0 +1,103 @@
+name: Release Wizdler Desktop
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stable-release
+  cancel-in-progress: false
+
+jobs:
+  macos-arm64:
+    if: github.repository == 'langod/wizdler-desktop'
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.13
+      - name: Check release tag
+        run: |
+          version=$(bun -e 'import config from "./electrobun.config.ts"; console.log(config.app.version)')
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "Release tag must match the stable app version in electrobun.config.ts" >&2
+            exit 1
+          fi
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - name: Set up Apple signing and notarization
+        env:
+          MACOS_CERTIFICATE_BASE64: ${{ secrets.MACOS_CERTIFICATE_BASE64 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_NOTARY_KEY_BASE64: ${{ secrets.MACOS_NOTARY_KEY_BASE64 }}
+        run: |
+          : "${MACOS_CERTIFICATE_BASE64:?Missing MACOS_CERTIFICATE_BASE64}"
+          : "${MACOS_NOTARY_KEY_BASE64:?Missing MACOS_NOTARY_KEY_BASE64}"
+          umask 077
+          cert="$RUNNER_TEMP/wizdler-signing.p12"
+          notary_key="$RUNNER_TEMP/wizdler-notary.p8"
+          keychain="$RUNNER_TEMP/wizdler-signing.keychain-db"
+          keychain_password=$(openssl rand -hex 32)
+          printf '%s' "$MACOS_CERTIFICATE_BASE64" | base64 --decode > "$cert"
+          printf '%s' "$MACOS_NOTARY_KEY_BASE64" | base64 --decode > "$notary_key"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$cert" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign -f pkcs12 -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain"
+          security list-keychains -d user -s "$keychain"
+          printf 'ELECTROBUN_APPLEAPIKEYPATH=%s\n' "$notary_key" >> "$GITHUB_ENV"
+      - name: Build and verify signed release
+        env:
+          WIZDLER_SIGN_RELEASE: "1"
+          ELECTROBUN_DEVELOPER_ID: ${{ secrets.ELECTROBUN_DEVELOPER_ID }}
+          ELECTROBUN_APPLEAPIKEY: ${{ secrets.ELECTROBUN_APPLEAPIKEY }}
+          ELECTROBUN_APPLEAPIISSUER: ${{ secrets.ELECTROBUN_APPLEAPIISSUER }}
+        run: |
+          : "${ELECTROBUN_DEVELOPER_ID:?Missing ELECTROBUN_DEVELOPER_ID}"
+          : "${ELECTROBUN_APPLEAPIKEY:?Missing ELECTROBUN_APPLEAPIKEY}"
+          : "${ELECTROBUN_APPLEAPIISSUER:?Missing ELECTROBUN_APPLEAPIISSUER}"
+          bun run build:stable
+          test -s artifacts/stable-macos-arm64-update.json
+          test -s artifacts/stable-macos-arm64-checksum.json
+          bundle=$(bun -e 'console.log((await Bun.file("artifacts/stable-macos-arm64-update.json").json()).artifact.file)')
+          verify_dir=$(mktemp -d "$RUNNER_TEMP/wizdler-verify.XXXXXXXX")
+          tar -xf "artifacts/$bundle" -C "$verify_dir"
+          codesign --verify --deep --strict "$verify_dir/wizdler-desktop.app"
+          xcrun stapler validate "$verify_dir/wizdler-desktop.app"
+          xcrun stapler validate artifacts/macos-arm64-wizdler-desktop.dmg
+      - uses: actions/upload-artifact@v6
+        with:
+          name: macos-arm64-release
+          path: artifacts/
+          if-no-files-found: error
+
+  publish:
+    needs: macos-arm64
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: macos-arm64-release
+          path: artifacts/
+      - name: Publish stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+            --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' \
+            | sort -V | tail -n 1)
+          if [[ -n "$latest" && "$(printf '%s\n' "$GITHUB_REF_NAME" "$latest" | sort -V | head -n 1)" == "$GITHUB_REF_NAME" ]]; then
+            echo "Release tag must be newer than $latest" >&2
+            exit 1
+          fi
+          gh release create "$GITHUB_REF_NAME" artifacts/* --repo "$GITHUB_REPOSITORY" --verify-tag --latest --generate-notes
