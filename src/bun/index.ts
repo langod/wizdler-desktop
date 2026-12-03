@@ -32,7 +32,7 @@ ApplicationMenu.setApplicationMenu([
             { role: "hide", accelerator: "Command+H" },
             { role: "hideOthers", accelerator: "Command+Alt+H" },
             { role: "showAll" },
-            { type: "separator" },
+            { type: "separator" as const },
             { role: "quit", accelerator: `${PRIMARY_MODIFIER}+Q` },
           ],
         },
