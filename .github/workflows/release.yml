@@ -12,10 +12,22 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  macos-arm64:
+  build:
+    name: Build ${{ matrix.platform }}
     if: github.repository == 'langod/wizdler-desktop'
-    runs-on: macos-15
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-arm64
+            runner: macos-15
+          - platform: win-x64
+            runner: windows-2025
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v6
         with:
@@ -32,33 +44,55 @@ jobs:
           fi
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
-      - name: Build and verify release artifacts
+      - run: bun run build:stable
+      - name: Verify update artifacts
+        id: update
+        env:
+          PLATFORM: ${{ matrix.platform }}
         run: |
-          bun run build:stable
-          test -s artifacts/stable-macos-arm64-update.json
-          test -s artifacts/stable-macos-arm64-checksum.json
-          bundle=$(bun -e 'console.log((await Bun.file("artifacts/stable-macos-arm64-update.json").json()).artifact.file)')
+          manifest="artifacts/stable-$PLATFORM-update.json"
+          test -s "$manifest"
+          test -s "artifacts/stable-$PLATFORM-checksum.json"
+          bundle=$(bun -e 'console.log((await Bun.file(process.argv[1]).json()).artifact.file)' "$manifest")
+          test -s "artifacts/$bundle"
+          printf 'bundle=%s\n' "$bundle" >> "$GITHUB_OUTPUT"
+      - name: Verify macOS installer
+        if: runner.os == 'macOS'
+        env:
+          BUNDLE: ${{ steps.update.outputs.bundle }}
+        run: |
           verify_dir=$(mktemp -d "$RUNNER_TEMP/wizdler-verify.XXXXXXXX")
-          tar -xf "artifacts/$bundle" -C "$verify_dir"
+          tar -xf "artifacts/$BUNDLE" -C "$verify_dir"
           plutil -lint "$verify_dir/wizdler-desktop.app/Contents/Info.plist"
           test -s "$verify_dir/wizdler-desktop.app/Contents/Resources/version.json"
           hdiutil verify artifacts/macos-arm64-wizdler-desktop.dmg
+      - name: Verify Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $verifyDir = Join-Path $env:RUNNER_TEMP 'wizdler-setup'
+          Expand-Archive -LiteralPath 'artifacts/win-x64-wizdler-desktop-Setup.zip' -DestinationPath $verifyDir
+          $setup = @(Get-ChildItem -LiteralPath $verifyDir -Filter '*.exe' -File -Recurse)
+          if ($setup.Count -ne 1 -or $setup[0].Length -eq 0) {
+            throw 'Windows setup executable is missing or empty'
+          }
       - uses: actions/upload-artifact@v6
         with:
-          name: macos-arm64-release
+          name: ${{ matrix.platform }}-release
           path: artifacts/
           if-no-files-found: error
 
   publish:
-    needs: macos-arm64
+    needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v7
         with:
-          name: macos-arm64-release
+          pattern: '*-release'
           path: artifacts/
+          merge-multiple: true
       - name: Publish stable release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -71,4 +105,4 @@ jobs:
             exit 1
           fi
           gh release create "$GITHUB_REF_NAME" artifacts/* --repo "$GITHUB_REPOSITORY" --verify-tag --latest --generate-notes \
-            --notes "Download the Apple Silicon macOS DMG and drag Wizdler Desktop to Applications. This build is unsigned and unnotarized. [macOS may flag it on first launch](https://support.apple.com/en-us/102445)."
+            --notes "On Apple Silicon macOS, download the DMG and drag Wizdler Desktop to Applications. On Windows x64, extract the Setup ZIP and run the included setup executable. The installers are unsigned. [macOS may flag the app on first launch](https://support.apple.com/en-us/102445)."

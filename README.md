@@ -48,7 +48,10 @@ Electrobun writes installers, bundles, and update metadata to `artifacts/`.
 
 Stable builds check GitHub Releases on startup and download available updates in the background. Restart when prompted to install, or choose **Help → Check for Updates** later. Users with the old `0.0.1` build need to copy the app from an update-enabled DMG to Applications once.
 
-The release workflow publishes unsigned, unnotarized builds for Apple Silicon macOS. Download the DMG from [GitHub Releases](https://github.com/langod/wizdler-desktop/releases/latest) and drag the app to Applications. [macOS may flag the app on first launch](https://support.apple.com/en-us/102445).
+Download the installer for your platform from [GitHub Releases](https://github.com/langod/wizdler-desktop/releases/latest). The release workflow builds unsigned installers for Apple Silicon macOS and Windows x64.
+
+- **Apple Silicon macOS** — Open the DMG and drag Wizdler Desktop to Applications. [macOS may flag the app on first launch](https://support.apple.com/en-us/102445).
+- **Windows x64** — Extract the Setup ZIP and run the setup executable from the extracted folder.
 
 Set `app.version` in `electrobun.config.ts` and push the matching tag, such as `v0.1.0`, on the release commit. The workflow builds and verifies the artifacts, then uploads them with `gh release create`. It publishes the release as Latest after the uploads complete. Preserve the app name, identifier, and update URL across releases so installed copies can find updates and retain their local data.
 
