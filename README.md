@@ -48,18 +48,9 @@ Electrobun writes installers, bundles, and update metadata to `artifacts/`.
 
 Stable builds check GitHub Releases on startup and download available updates in the background. Restart when prompted to install, or choose **Help → Check for Updates** later. Users with the old `0.0.1` build need to copy the app from an update-enabled DMG to Applications once.
 
-The release workflow currently publishes for Apple Silicon macOS. Set the following repository Actions secrets before pushing a version tag.
+The release workflow publishes unsigned, unnotarized builds for Apple Silicon macOS. Download the DMG from [GitHub Releases](https://github.com/langod/wizdler-desktop/releases/latest) and drag the app to Applications. [macOS may flag the app on first launch](https://support.apple.com/en-us/102445).
 
-| Secret | Value |
-| --- | --- |
-| `MACOS_CERTIFICATE_BASE64` | Base64-encoded Developer ID Application certificate and private key exported as a `.p12` |
-| `MACOS_CERTIFICATE_PASSWORD` | Password for the `.p12` export |
-| `ELECTROBUN_DEVELOPER_ID` | Full Developer ID Application identity as shown by `security find-identity -v -p codesigning` |
-| `MACOS_NOTARY_KEY_BASE64` | Base64-encoded App Store Connect API key (`.p8`) |
-| `ELECTROBUN_APPLEAPIKEY` | App Store Connect API key ID |
-| `ELECTROBUN_APPLEAPIISSUER` | App Store Connect API issuer ID |
-
-Set `app.version` in `electrobun.config.ts` and push the matching tag, such as `v0.1.0`, on the release commit. The workflow builds, signs, notarizes, and uploads all generated artifacts with `gh release create`. It publishes the release as Latest after the uploads complete. Preserve the app name, identifier, and update URL across releases so installed copies can find updates and retain their local data.
+Set `app.version` in `electrobun.config.ts` and push the matching tag, such as `v0.1.0`, on the release commit. The workflow builds and verifies the artifacts, then uploads them with `gh release create`. It publishes the release as Latest after the uploads complete. Preserve the app name, identifier, and update URL across releases so installed copies can find updates and retain their local data.
 
 To test an update locally, build two stable versions with the same `WIZDLER_UPDATE_BASE_URL` pointing to a loopback HTTP server. Install the first build, then serve the second build’s complete `artifacts/` directory. Open the installed app and accept the restart prompt.
 

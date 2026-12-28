@@ -1,7 +1,5 @@
 import type { ElectrobunConfig } from "electrobun";
 
-const signRelease = process.env.WIZDLER_SIGN_RELEASE === "1";
-
 export default {
 	app: {
 		name: "wizdler-desktop",
@@ -20,8 +18,8 @@ export default {
 		mac: {
 			bundleMode: "expanded",
 			bundleCEF: false,
-			codesign: signRelease,
-			notarize: signRelease,
+			codesign: false,
+			notarize: false,
 		},
 		linux: {
 			bundleCEF: false,

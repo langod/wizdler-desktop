@@ -32,47 +32,17 @@ jobs:
           fi
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
-      - name: Set up Apple signing and notarization
-        env:
-          MACOS_CERTIFICATE_BASE64: ${{ secrets.MACOS_CERTIFICATE_BASE64 }}
-          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
-          MACOS_NOTARY_KEY_BASE64: ${{ secrets.MACOS_NOTARY_KEY_BASE64 }}
+      - name: Build and verify release artifacts
         run: |
-          : "${MACOS_CERTIFICATE_BASE64:?Missing MACOS_CERTIFICATE_BASE64}"
-          : "${MACOS_NOTARY_KEY_BASE64:?Missing MACOS_NOTARY_KEY_BASE64}"
-          umask 077
-          cert="$RUNNER_TEMP/wizdler-signing.p12"
-          notary_key="$RUNNER_TEMP/wizdler-notary.p8"
-          keychain="$RUNNER_TEMP/wizdler-signing.keychain-db"
-          keychain_password=$(openssl rand -hex 32)
-          printf '%s' "$MACOS_CERTIFICATE_BASE64" | base64 --decode > "$cert"
-          printf '%s' "$MACOS_NOTARY_KEY_BASE64" | base64 --decode > "$notary_key"
-          security create-keychain -p "$keychain_password" "$keychain"
-          security set-keychain-settings -lut 21600 "$keychain"
-          security unlock-keychain -p "$keychain_password" "$keychain"
-          security import "$cert" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign -f pkcs12 -k "$keychain"
-          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain"
-          security list-keychains -d user -s "$keychain"
-          printf 'ELECTROBUN_APPLEAPIKEYPATH=%s\n' "$notary_key" >> "$GITHUB_ENV"
-      - name: Build and verify signed release
-        env:
-          WIZDLER_SIGN_RELEASE: "1"
-          ELECTROBUN_DEVELOPER_ID: ${{ secrets.ELECTROBUN_DEVELOPER_ID }}
-          ELECTROBUN_APPLEAPIKEY: ${{ secrets.ELECTROBUN_APPLEAPIKEY }}
-          ELECTROBUN_APPLEAPIISSUER: ${{ secrets.ELECTROBUN_APPLEAPIISSUER }}
-        run: |
-          : "${ELECTROBUN_DEVELOPER_ID:?Missing ELECTROBUN_DEVELOPER_ID}"
-          : "${ELECTROBUN_APPLEAPIKEY:?Missing ELECTROBUN_APPLEAPIKEY}"
-          : "${ELECTROBUN_APPLEAPIISSUER:?Missing ELECTROBUN_APPLEAPIISSUER}"
           bun run build:stable
           test -s artifacts/stable-macos-arm64-update.json
           test -s artifacts/stable-macos-arm64-checksum.json
           bundle=$(bun -e 'console.log((await Bun.file("artifacts/stable-macos-arm64-update.json").json()).artifact.file)')
           verify_dir=$(mktemp -d "$RUNNER_TEMP/wizdler-verify.XXXXXXXX")
           tar -xf "artifacts/$bundle" -C "$verify_dir"
-          codesign --verify --deep --strict "$verify_dir/wizdler-desktop.app"
-          xcrun stapler validate "$verify_dir/wizdler-desktop.app"
-          xcrun stapler validate artifacts/macos-arm64-wizdler-desktop.dmg
+          plutil -lint "$verify_dir/wizdler-desktop.app/Contents/Info.plist"
+          test -s "$verify_dir/wizdler-desktop.app/Contents/Resources/version.json"
+          hdiutil verify artifacts/macos-arm64-wizdler-desktop.dmg
       - uses: actions/upload-artifact@v6
         with:
           name: macos-arm64-release
@@ -100,4 +70,5 @@ jobs:
             echo "Release tag must be newer than $latest" >&2
             exit 1
           fi
-          gh release create "$GITHUB_REF_NAME" artifacts/* --repo "$GITHUB_REPOSITORY" --verify-tag --latest --generate-notes
+          gh release create "$GITHUB_REF_NAME" artifacts/* --repo "$GITHUB_REPOSITORY" --verify-tag --latest --generate-notes \
+            --notes "Download the Apple Silicon macOS DMG and drag Wizdler Desktop to Applications. This build is unsigned and unnotarized. [macOS may flag it on first launch](https://support.apple.com/en-us/102445)."
